@@ -172,6 +172,12 @@ async function acceptCredentials(session: BrowserSetupSession, data: Json, sdkTo
   const hasAccounts = Array.isArray(data.accounts) && data.accounts.length > 0
   const selectionRequired = Boolean(data.account_selection_required) ||
     data.registration_state === 'account_selection_required'
+  if (data.registration_state === 'otp_sent' || data.registration_state === 'otp_required' ||
+      data.otp_required) {
+    session.stage = 'otp'
+    session.error = undefined
+    return { session }
+  }
   if (data.checkpoint_required || data.checkpoint_url || data.reactivation_required ||
       (selectionRequired && !hasAccounts)) {
     session.stage = 'error'
@@ -253,12 +259,15 @@ export async function beginWebLogin(session: BrowserSetupSession, contact: strin
   const fields: Json = { contact_point: contact }
   if (region) fields.region = region.toUpperCase()
   const sent = await postWeb(session, '/api/auth/native/send-otp', fields, request)
-  if (sent.registration_state === 'password_required' ||
-      (sent.registration_state === 'otp_sent' && sent.password_login_available !== false)) {
+  if (sent.registration_state === 'otp_sent') {
+    // The OTP was already emailed; keep its form visible alongside the
+    // password option instead of forcing the password path, which can
+    // dead-end in a checkpoint for some accounts.
+    session.passwordAvailable = sent.password_login_available !== false
+    session.stage = 'otp'
+  } else if (sent.registration_state === 'password_required') {
     session.passwordAvailable = true
     session.stage = 'password'
-  } else if (sent.registration_state === 'otp_sent') {
-    session.stage = 'otp'
   } else {
     throw new Error('Unsupported Muse login state')
   }
